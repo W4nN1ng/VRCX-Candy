@@ -14,14 +14,14 @@ import { useGroupStore } from './group';
 import {
     clearGroupMemberModerationDialog,
     showGroupDialog,
-    showGroupMemberModerationDialog
+    showGroupMemberModerationDialog,
+    showGroupRolesDialog
 } from '../coordinators/groupCoordinator';
 import { showWorldDialog } from '../coordinators/worldCoordinator';
 import { showAvatarDialog } from '../coordinators/avatarCoordinator';
 import { showUserDialog } from '../coordinators/userCoordinator';
 import { useInstanceStore } from './instance';
 import { useNotificationStore } from './notification';
-import { useNotificationsSettingsStore } from './settings/notifications';
 import { useSearchStore } from './search';
 import { useUserStore } from './user';
 import { useWorldStore } from './world';
@@ -195,6 +195,10 @@ export const useUiStore = defineStore('Ui', () => {
             showGroupMemberModerationDialog(item.id);
             return;
         }
+        if (item.type === 'group-roles') {
+            showGroupRolesDialog(item.id);
+            return;
+        }
         console.error(`Unknown dialog crumb type: ${item.type}, closing dialog`);
         closeMainDialog();
     }
@@ -216,6 +220,7 @@ export const useUiStore = defineStore('Ui', () => {
         groupStore.setGroupDialogVisible(false);
         groupStore.setGroupMemberModerationVisible(false);
         clearGroupMemberModerationDialog();
+        groupStore.setGroupRolesDialogVisible(false);
         instanceStore.hidePreviousInstancesDialogs();
         clearDialogCrumbs();
     }
@@ -226,6 +231,7 @@ export const useUiStore = defineStore('Ui', () => {
      * @param {string} data.id
      * @param {string} [data.tag]
      * @param {string} [data.shortName]
+     * @param {string} [data.label]
      * @returns {boolean}
      */
     function openDialog(data) {
@@ -244,6 +250,7 @@ export const useUiStore = defineStore('Ui', () => {
             avatarStore.avatarDialog.visible ||
             groupStore.groupDialog.visible ||
             groupStore.groupMemberModeration.visible ||
+            groupStore.groupRolesDialog.visible ||
             (instanceStore.previousInstancesInfoDialog.visible && !isPrevInfo) ||
             (instanceStore.previousInstancesListDialog.visible && !isPrevList);
 
@@ -261,6 +268,9 @@ export const useUiStore = defineStore('Ui', () => {
         }
         if (type !== 'group-member-moderation') {
             groupStore.setGroupMemberModerationVisible(false);
+        }
+        if (type !== 'group-roles') {
+            groupStore.setGroupRolesDialogVisible(false);
         }
         if (!isPrevInfo) {
             instanceStore.setPreviousInstancesInfoDialogVisible(false);
@@ -328,17 +338,9 @@ export const useUiStore = defineStore('Ui', () => {
     }
 
     function updateTrayIconNotify(force = false) {
-        const notificationsSettingsStore = useNotificationsSettingsStore();
-        let newState;
-        if (notificationsSettingsStore.notificationLayout === 'notification-center') {
-            newState =
-                appearanceSettings.notificationIconDot &&
-                (notificationStore.hasUnseenNotifications || notifiedMenus.value.includes('friend-log'));
-        } else {
-            newState =
-                appearanceSettings.notificationIconDot &&
-                (notifiedMenus.value.includes('notification') || notifiedMenus.value.includes('friend-log'));
-        }
+        const newState =
+            appearanceSettings.notificationIconDot &&
+            (notifiedMenus.value.includes('notification') || notifiedMenus.value.includes('friend-log'));
 
         if (trayIconNotify.value !== newState || force) {
             trayIconNotify.value = newState;

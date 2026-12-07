@@ -114,8 +114,8 @@ const gameLog = {
         return gamelogDatabase;
     },
 
-    addGamelogLocationToDatabase(entry) {
-        sqliteService.executeNonQuery(
+    async addGamelogLocationToDatabase(entry) {
+        const rowId = await sqliteService.executeInsert(
             `INSERT OR IGNORE INTO gamelog_location (created_at, location, world_id, world_name, time, group_name) VALUES (@created_at, @location, @world_id, @world_name, @time, @group_name)`,
             {
                 '@created_at': entry.created_at,
@@ -126,6 +126,7 @@ const gameLog = {
                 '@group_name': entry.groupName
             }
         );
+        return rowId ? { ...entry, rowId } : undefined;
     },
 
     updateGamelogLocationTimeToDatabase(entry) {
@@ -135,8 +136,8 @@ const gameLog = {
         });
     },
 
-    addGamelogJoinLeaveToDatabase(entry) {
-        sqliteService.executeNonQuery(
+    async addGamelogJoinLeaveToDatabase(entry) {
+        const rowId = await sqliteService.executeInsert(
             `INSERT OR IGNORE INTO gamelog_join_leave (created_at, type, display_name, location, user_id, time) VALUES (@created_at, @type, @display_name, @location, @user_id, @time)`,
             {
                 '@created_at': entry.created_at,
@@ -147,35 +148,19 @@ const gameLog = {
                 '@time': entry.time
             }
         );
+        return rowId ? { ...entry, rowId } : undefined;
     },
 
-    addGamelogJoinLeaveBulk(inputData) {
+    async addGamelogJoinLeaveBulk(inputData) {
         if (inputData.length === 0) {
-            return;
+            return [];
         }
-        var sqlValues = '';
-        var items = ['created_at', 'type', 'displayName', 'location', 'userId', 'time'];
-        for (var line of inputData) {
-            var field = {};
-            for (var item of items) {
-                if (typeof line[item] === 'string') {
-                    field[item] = line[item].replace(/'/g, "''");
-                } else if (typeof line[item] === 'number') {
-                    field[item] = line[item];
-                } else {
-                    field[item] = '';
-                }
-            }
-            sqlValues += `('${field.created_at}', '${field.type}', '${field.displayName}', '${field.location}', '${field.userId}', '${field.time}'), `;
-        }
-        sqlValues = sqlValues.slice(0, -2);
-        sqliteService.executeNonQuery(
-            `INSERT OR IGNORE INTO gamelog_join_leave (created_at, type, display_name, location, user_id, time) VALUES ${sqlValues}`
-        );
+        const entries = await Promise.all(inputData.map((entry) => this.addGamelogJoinLeaveToDatabase(entry)));
+        return entries.filter(Boolean);
     },
 
-    addGamelogPortalSpawnToDatabase(entry) {
-        sqliteService.executeNonQuery(
+    async addGamelogPortalSpawnToDatabase(entry) {
+        const rowId = await sqliteService.executeInsert(
             `INSERT OR IGNORE INTO gamelog_portal_spawn (created_at, display_name, location, user_id, instance_id, world_name) VALUES (@created_at, @display_name, @location, @user_id, @instance_id, @world_name)`,
             {
                 '@created_at': entry.created_at,
@@ -186,10 +171,11 @@ const gameLog = {
                 '@world_name': entry.worldName
             }
         );
+        return rowId ? { ...entry, rowId } : undefined;
     },
 
-    addGamelogVideoPlayToDatabase(entry) {
-        sqliteService.executeNonQuery(
+    async addGamelogVideoPlayToDatabase(entry) {
+        const rowId = await sqliteService.executeInsert(
             `INSERT OR IGNORE INTO gamelog_video_play (created_at, video_url, video_name, video_id, location, display_name, user_id) VALUES (@created_at, @video_url, @video_name, @video_id, @location, @display_name, @user_id)`,
             {
                 '@created_at': entry.created_at,
@@ -201,10 +187,18 @@ const gameLog = {
                 '@user_id': entry.userId
             }
         );
+        return rowId ? { ...entry, rowId } : undefined;
     },
 
-    addGamelogResourceLoadToDatabase(entry) {
-        sqliteService.executeNonQuery(
+    updateGamelogVideoPlayName(rowId, videoName) {
+        return sqliteService.executeNonQuery(`UPDATE gamelog_video_play SET video_name = @video_name WHERE id = @id`, {
+            '@video_name': videoName,
+            '@id': rowId
+        });
+    },
+
+    async addGamelogResourceLoadToDatabase(entry) {
+        const rowId = await sqliteService.executeInsert(
             `INSERT OR IGNORE INTO gamelog_resource_load (created_at, resource_url, resource_type, location) VALUES (@created_at, @resource_url, @resource_type, @location)`,
             {
                 '@created_at': entry.created_at,
@@ -213,20 +207,22 @@ const gameLog = {
                 '@location': entry.location
             }
         );
+        return rowId ? { ...entry, rowId } : undefined;
     },
 
-    addGamelogEventToDatabase(entry) {
-        sqliteService.executeNonQuery(
+    async addGamelogEventToDatabase(entry) {
+        const rowId = await sqliteService.executeInsert(
             `INSERT OR IGNORE INTO gamelog_event (created_at, data) VALUES (@created_at, @data)`,
             {
                 '@created_at': entry.created_at,
                 '@data': entry.data
             }
         );
+        return rowId ? { ...entry, rowId } : undefined;
     },
 
-    addGamelogExternalToDatabase(entry) {
-        sqliteService.executeNonQuery(
+    async addGamelogExternalToDatabase(entry) {
+        const rowId = await sqliteService.executeInsert(
             `INSERT OR IGNORE INTO gamelog_external (created_at, message, display_name, user_id, location) VALUES (@created_at, @message, @display_name, @user_id, @location)`,
             {
                 '@created_at': entry.created_at,
@@ -236,6 +232,7 @@ const gameLog = {
                 '@location': entry.location
             }
         );
+        return rowId ? { ...entry, rowId } : undefined;
     },
 
     async getLastVisit(worldId, currentWorldMatch) {

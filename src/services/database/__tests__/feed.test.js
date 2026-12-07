@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     execute: vi.fn(),
-    executeNonQuery: vi.fn()
+    executeInsert: vi.fn()
 }));
 
 vi.mock('../../sqlite.js', () => ({
     default: {
         execute: mocks.execute,
-        executeNonQuery: mocks.executeNonQuery
+        executeInsert: mocks.executeInsert
     }
 }));
 vi.mock('../index.js', () => ({
@@ -24,7 +24,7 @@ import { feed } from '../feed.js';
 describe('feed.getBioHistoryForUserId', () => {
     beforeEach(() => {
         mocks.execute.mockReset();
-        mocks.executeNonQuery.mockReset();
+        mocks.executeInsert.mockReset();
     });
 
     test('maps rows to bio history entries', async () => {
@@ -49,6 +49,7 @@ describe('feed.getBioHistoryForUserId', () => {
         expect(mocks.execute.mock.calls[0][1]).toContain('WHERE user_id = @user_id');
         expect(mocks.execute.mock.calls[0][1]).toContain("AND bio != ''");
         expect(mocks.execute.mock.calls[0][1]).toContain("AND previous_bio != ''");
+        expect(mocks.execute.mock.calls[0][1]).toContain("AND bio != previous_bio");
         expect(mocks.execute.mock.calls[0][1]).toContain('ORDER BY created_at ASC, id ASC');
         expect(mocks.execute.mock.calls[0][2]).toMatchObject({ '@user_id': 'usr_1' });
     });
@@ -338,21 +339,26 @@ describe('feed.getAllFriendGpsRows', () => {
 
 describe('feed.addBioToDatabase', () => {
     beforeEach(() => {
-        mocks.executeNonQuery.mockReset();
+        mocks.executeInsert.mockReset();
     });
 
     test('binds the bio and the previous bio', async () => {
-        await feed.addBioToDatabase({
+        mocks.executeInsert.mockResolvedValue(42);
+        const inserted = await feed.addBioToDatabase({
             created_at: '2026-09-23T00:00:00.000Z',
             userId: 'usr_1',
             displayName: 'Tester',
             bio: '新简介',
-            previousBio: '旧简介'
+            previousBio: '旧简介',
+            bioLinks: ['https://example.com/']
         });
 
-        expect(mocks.executeNonQuery.mock.calls[0][1]).toMatchObject({
+        expect(inserted.rowId).toBe(42);
+        expect(mocks.executeInsert.mock.calls[0][1]).toMatchObject({
             '@bio': '新简介',
-            '@previous_bio': '旧简介'
+            '@previous_bio': '旧简介',
+            '@bio_links': '["https://example.com/"]',
+            '@previous_bio_links': '[]'
         });
     });
 });

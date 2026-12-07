@@ -4,7 +4,15 @@ import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip';
 import { ArrowDown, ArrowRight, ArrowUpDown, ChevronDown, ChevronRight } from 'lucide-vue-next';
-import { formatDateFilter, formatDifference, statusClass, timeToText } from '../../shared/utils';
+import {
+    formatDateFilter,
+    formatDifference,
+    getFaviconUrl,
+    openExternalLink,
+    replaceBioSymbols,
+    statusClass,
+    timeToText
+} from '../../shared/utils';
 import { i18n } from '../../plugins/i18n';
 import { useGalleryStore, useFriendStore } from '../../stores';
 import { showUserDialog } from '../../coordinators/userCoordinator';
@@ -148,12 +156,26 @@ const expandedRow = ({ row }) => {
     }
 
     if (type === 'Bio') {
+        const links = getBioLinksDifference(original.previousBioLinks, original.bioLinks);
         return (
             <div class="pl-5 text-sm">
                 <pre
                     class="text-xs leading-5.5 whitespace-pre-wrap font-[inherit]"
-                    innerHTML={formatDifference(original.previousBio, original.bio)}
+                    innerHTML={formatDifference(
+                        replaceBioSymbols(original.previousBio),
+                        replaceBioSymbols(original.bio)
+                    )}
                 ></pre>
+                {links.length ? (
+                    <div class="mt-1 flex flex-col gap-0.5 text-xs">
+                        {links.map(({ link, className }) => (
+                            <span class="flex items-center gap-1 cursor-pointer" onClick={() => openExternalLink(link)}>
+                                <img src={getFaviconUrl(link)} class="size-4" loading="lazy" />
+                                <span class={className}>{link}</span>
+                            </span>
+                        ))}
+                    </div>
+                ) : null}
             </div>
         );
     }
@@ -333,10 +355,20 @@ export const columns = [
             }
 
             if (type === 'Bio') {
-                return <span class="block w-full min-w-0 truncate">{original.bio}</span>;
+                return <span class="block w-full min-w-0 truncate">{replaceBioSymbols(original.bio)}</span>;
             }
 
             return null;
         }
     }
 ];
+
+function getBioLinksDifference(previousLinks = [], links = []) {
+    return [
+        ...links.map((link) => ({
+            link,
+            className: previousLinks.includes(link) ? '' : 'x-text-added'
+        })),
+        ...previousLinks.filter((link) => !links.includes(link)).map((link) => ({ link, className: 'x-text-removed' }))
+    ];
+}

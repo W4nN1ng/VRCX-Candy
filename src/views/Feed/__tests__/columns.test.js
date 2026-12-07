@@ -9,6 +9,7 @@ vi.mock('../../../plugins/i18n', () => ({
 }));
 
 vi.mock('../../../stores', () => ({
+    useFriendStore: () => ({}),
     useGalleryStore: () => ({
         showFullscreenImageDialog: vi.fn()
     })
@@ -22,12 +23,15 @@ vi.mock('../../../shared/utils', async () => {
     // formatDifference is shared with the bio history dialog and has no deps
     const { formatDifference } = await import('../../../shared/utils/base/diff');
     return {
+        replaceBioSymbols: (value) => value,
         formatDateFilter: (value) => value,
         statusClass: (value) => value,
         timeToText: (value) => value,
         formatDifference
     };
 });
+
+vi.mock('../../../components/UserContextMenu.vue', () => ({ default: 'UserContextMenu' }));
 
 vi.mock('../../../components/AvatarInfo.vue', () => ({
     default: 'AvatarInfo'

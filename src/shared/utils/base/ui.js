@@ -55,7 +55,7 @@ function applyThemeColorStyle(theme) {
     if (!styleEl) {
         styleEl = document.createElement('link');
         styleEl.id = THEME_COLOR_STYLE_ID;
-        styleEl.rel = 'stylesheet';
+        styleEl.setAttribute('rel', 'stylesheet');
         document.head.appendChild(styleEl);
     }
 
@@ -97,11 +97,17 @@ function useThemeColor() {
     };
 }
 
-/**
- * @returns {boolean}
- */
+let electronSystemIsDark = null;
+
 function systemIsDarkMode() {
+    if (electronSystemIsDark !== null) {
+        return electronSystemIsDark;
+    }
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+function setSystemIsDarkMode(isDark) {
+    electronSystemIsDark = isDark;
 }
 
 function applyThemeFonts(themeKey, fontLinks = []) {
@@ -139,7 +145,7 @@ function applyThemeModeStyle(themeMode) {
     if (!styleEl) {
         styleEl = document.createElement('link');
         styleEl.id = THEME_MODE_STYLE_ID;
-        styleEl.rel = 'stylesheet';
+        styleEl.setAttribute('rel', 'stylesheet');
         document.head.appendChild(styleEl);
     }
 
@@ -265,7 +271,8 @@ function applyWallpaper(settings) {
 }
 
 function changeAppThemeStyle(themeMode) {
-    if (themeMode === 'system') {
+    let isSystemMode = themeMode === 'system';
+    if (isSystemMode) {
         themeMode = systemIsDarkMode() ? 'dark' : 'light';
     }
 
@@ -274,6 +281,7 @@ function changeAppThemeStyle(themeMode) {
         // fallback to system
         console.error('Invalid theme mode:', themeMode);
         configRepository.setString('VRCX_ThemeMode', 'system');
+        isSystemMode = true;
         themeMode = systemIsDarkMode() ? 'dark' : 'light';
         themeConfig = THEME_CONFIG[themeMode];
     }
@@ -295,6 +303,10 @@ function changeAppThemeStyle(themeMode) {
         AppApi.ChangeTheme(1);
     } else {
         AppApi.ChangeTheme(0);
+    }
+
+    if (LINUX) {
+        window.electron?.setThemeSource(isSystemMode ? 'system' : themeConfig.isDark ? 'dark' : 'light');
     }
 
     return { isDark: themeConfig.isDark };
@@ -524,5 +536,6 @@ export {
     formatJsonVars,
     changeHtmlLangAttribute,
     getThemeMode,
+    setSystemIsDarkMode,
     redirectToToolsTab
 };

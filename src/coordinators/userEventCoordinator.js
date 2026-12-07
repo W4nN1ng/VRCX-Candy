@@ -1,4 +1,4 @@
-import { getGroupName, getWorldName, parseLocation } from '../shared/utils';
+import { arraysMatch, getGroupName, getWorldName, parseLocation } from '../shared/utils';
 import { AppDebug } from '../services/appConfig';
 import { database } from '../services/database';
 import { getAvatarName } from './avatarCoordinator';
@@ -10,6 +10,56 @@ import { useNotificationStore } from '../stores/notification';
 import { useSharedFeedStore } from '../stores/sharedFeed';
 import { useUserStore } from '../stores/user';
 import { useWorldStore } from '../stores/world';
+
+/**
+ * Records changes from a fetched public profile and refreshes the open bio history.
+ *
+ * @param {Pick<import('vrchat').PublicProfile, 'id' | 'bio' | 'bioLinks' | 'displayName'>} profile
+ */
+export async function recordUserProfileChanges({ id, bio, bioLinks = [], displayName }) {
+    if (!id || typeof bio !== 'string' || !useFriendStore().friends.has(id)) {
+        return;
+    }
+
+    const existing = await database.getUserProfile(id);
+    if (!existing) {
+        database.setUserProfile({ id, bio, bioLinks });
+        return;
+    }
+
+    // An empty response may be transient. Keep the last known text and track link changes independently.
+    const currentBio = bio || existing.bio;
+    const bioChanged = Boolean(existing.bio && existing.bio !== currentBio);
+    const linksChanged = !arraysMatch(existing.bioLinks, bioLinks);
+    if (!bioChanged && !linksChanged) {
+        if (currentBio !== existing.bio) {
+            database.setUserProfile({ id, bio: currentBio, bioLinks });
+        }
+        return;
+    }
+
+    const feed = {
+        created_at: new Date().toJSON(),
+        type: 'Bio',
+        userId: id,
+        displayName,
+        bio: currentBio,
+        previousBio: existing.bio,
+        bioLinks,
+        previousBioLinks: existing.bioLinks
+    };
+    useNotificationStore().queueFeedNoty(feed);
+    useSharedFeedStore().addEntry(feed);
+    const persistedFeed = await database.addBioToDatabase(feed);
+    database.setUserProfile({ id, bio: currentBio, bioLinks });
+    if (persistedFeed) {
+        useFeedStore().addFeedEntry(persistedFeed);
+        const userStore = useUserStore();
+        if (bioChanged && userStore.userDialog.visible && userStore.userDialog.id === id) {
+            userStore.loadUserDialogBioHistory(id);
+        }
+    }
+}
 
 /**
  * Handles user diff events and applies cross-store side effects.
@@ -31,7 +81,7 @@ export async function runHandleUserUpdateFlow(ref, props, { now = Date.now, nowI
     const notificationStore = useNotificationStore();
     const sharedFeedStore = useSharedFeedStore();
 
-    const { state, userDialog, applyUserDialogLocation, checkNote, loadUserDialogBioHistory } = userStore;
+    const { state, userDialog, applyUserDialogLocation, checkNote } = userStore;
 
     let feed;
     let newLocation;
@@ -130,8 +180,10 @@ export async function runHandleUserUpdateFlow(ref, props, { now = Date.now, nowI
             };
             notificationStore.queueFeedNoty(feed);
             sharedFeedStore.addEntry(feed);
-            feedStore.addFeedEntry(feed);
-            database.addGPSToDatabase(feed);
+            const persistedFeed = await database.addGPSToDatabase(feed);
+            if (persistedFeed) {
+                feedStore.addFeedEntry(persistedFeed);
+            }
             // clear previousLocation after GPS
             ref.$previousLocation = '';
             ref.$travelingToTime = now();
@@ -142,7 +194,50 @@ export async function runHandleUserUpdateFlow(ref, props, { now = Date.now, nowI
         ref.$previousLocation = props.location[1];
         ref.$travelingToTime = now();
     }
-    if (props.iconUrl && props.iconUrl[0]) {
+    if (ref.bannerType === 'avatarBanner' && props.bannerUrl && props.bannerUrl[0]) {
+        const currentBannerUrl = props.bannerUrl[0];
+        const previousBannerUrl = props.bannerUrl[1];
+        let avatarInfo = {
+            ownerId: '',
+            avatarName: ''
+        };
+        try {
+            avatarInfo = await getAvatarName(currentBannerUrl);
+        } catch (err) {
+            console.log(err);
+        }
+        if (avatarInfo.ownerId) {
+            let previousAvatarInfo = {
+                ownerId: '',
+                avatarName: ''
+            };
+            try {
+                previousAvatarInfo = await getAvatarName(previousBannerUrl);
+            } catch (err) {
+                console.log(err);
+            }
+            feed = {
+                created_at: nowIso(),
+                type: 'Avatar',
+                userId: ref.id,
+                displayName: ref.displayName,
+                ownerId: avatarInfo.ownerId,
+                previousOwnerId: previousAvatarInfo.ownerId,
+                avatarName: avatarInfo.avatarName,
+                previousAvatarName: previousAvatarInfo.avatarName,
+                currentAvatarImageUrl: avatarInfo.ownerId ? currentBannerUrl : '',
+                currentAvatarThumbnailImageUrl: avatarInfo.ownerId ? currentBannerUrl : '',
+                previousCurrentAvatarImageUrl: previousAvatarInfo.ownerId ? previousBannerUrl : '',
+                previousCurrentAvatarThumbnailImageUrl: previousAvatarInfo.ownerId ? previousBannerUrl : ''
+            };
+            notificationStore.queueFeedNoty(feed);
+            sharedFeedStore.addEntry(feed);
+            const persistedFeed = await database.addAvatarToDatabase(feed);
+            if (persistedFeed) {
+                feedStore.addFeedEntry(persistedFeed);
+            }
+        }
+    } else if (props.iconUrl && props.iconUrl[0]) {
         const currentIconUrl = props.iconUrl[0];
         const previousIconUrl = props.iconUrl[1];
         let avatarInfo = {
@@ -180,8 +275,10 @@ export async function runHandleUserUpdateFlow(ref, props, { now = Date.now, nowI
             };
             notificationStore.queueFeedNoty(feed);
             sharedFeedStore.addEntry(feed);
-            feedStore.addFeedEntry(feed);
-            database.addAvatarToDatabase(feed);
+            const persistedFeed = await database.addAvatarToDatabase(feed);
+            if (persistedFeed) {
+                feedStore.addFeedEntry(persistedFeed);
+            }
         }
     }
     // if status is offline, ignore status and statusDescription
@@ -227,29 +324,9 @@ export async function runHandleUserUpdateFlow(ref, props, { now = Date.now, nowI
         };
         notificationStore.queueFeedNoty(feed);
         sharedFeedStore.addEntry(feed);
-        feedStore.addFeedEntry(feed);
-        database.addStatusToDatabase(feed);
-    }
-    // Both sides must be non empty. The API intermittently returns users with an
-    // empty bio during friend list refreshes, which would otherwise be recorded as
-    // dozens of friends "clearing" their bio within a few seconds.
-    if (props.bio && props.bio[0] && props.bio[1] && props.bio[0] !== props.bio[1]) {
-        const bio = String(props.bio[0]);
-        const previousBio = String(props.bio[1]);
-        feed = {
-            created_at: nowIso(),
-            type: 'Bio',
-            userId: ref.id,
-            displayName: ref.displayName,
-            bio,
-            previousBio
-        };
-        notificationStore.queueFeedNoty(feed);
-        sharedFeedStore.addEntry(feed);
-        feedStore.addFeedEntry(feed);
-        database.addBioToDatabase(feed);
-        if (userDialog.visible && userDialog.id === ref.id) {
-            loadUserDialogBioHistory(ref.id);
+        const persistedFeed = await database.addStatusToDatabase(feed);
+        if (persistedFeed) {
+            feedStore.addFeedEntry(persistedFeed);
         }
     }
     if (props.note && props.note[0] !== null && props.note[0] !== props.note[1]) {

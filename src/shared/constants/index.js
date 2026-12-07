@@ -17,3 +17,4 @@ export * from './tags';
 export * from './dashboard';
 export * from './autoStatus';
 export * from './tools';
+export * from './marketplace';

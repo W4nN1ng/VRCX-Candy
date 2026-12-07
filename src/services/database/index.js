@@ -13,17 +13,22 @@ import { notifications } from './notifications.js';
 import { tableAlter } from './tableAlter.js';
 import { tableFixes } from './tableFixes.js';
 import { tableSize } from './tableSize.js';
+import { userProfile } from './userProfile.js';
 import { worldFavorites } from './worldFavorites.js';
 import { printFavorites } from './printFavorites.js';
 
 import sqliteService from '../sqlite.js';
 
-const dbVars = {
+const dbVars = import.meta.hot?.data.dbVars ?? {
     userId: '',
     userPrefix: '',
     maxTableSize: 500,
     searchTableSize: 5000
 };
+
+if (import.meta.hot) {
+    import.meta.hot.data.dbVars = dbVars;
+}
 
 const database = {
     ...feed,
@@ -43,6 +48,7 @@ const database = {
     ...tableFixes,
     ...tableSize,
     ...mutualGraph,
+    ...userProfile,
 
     setMaxTableSize(limit) {
         dbVars.maxTableSize = limit;
@@ -72,7 +78,7 @@ const database = {
             `CREATE INDEX IF NOT EXISTS ${dbVars.userPrefix}_feed_status_user_created_idx ON ${dbVars.userPrefix}_feed_status (user_id, created_at)`
         );
         await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_feed_bio (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, bio TEXT, previous_bio TEXT)`
+            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_feed_bio (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, bio TEXT, previous_bio TEXT, bio_links TEXT, previous_bio_links TEXT)`
         );
         await sqliteService.executeNonQuery(
             `CREATE INDEX IF NOT EXISTS ${dbVars.userPrefix}_feed_bio_user_created_idx ON ${dbVars.userPrefix}_feed_bio (user_id, created_at)`
@@ -160,6 +166,9 @@ const database = {
         );
         await sqliteService.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_mutual_graph_meta (friend_id TEXT PRIMARY KEY, last_fetched_at TEXT, opted_out INTEGER DEFAULT 0)`
+        );
+        await sqliteService.executeNonQuery(
+            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_user_profile (user_id TEXT PRIMARY KEY, bio TEXT, bio_links TEXT, updated_at TEXT)`
         );
     },
 

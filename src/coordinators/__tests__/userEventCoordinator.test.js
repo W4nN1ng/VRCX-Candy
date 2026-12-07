@@ -1,143 +1,120 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-const { addBioToDatabase, addEntry, addFeedEntry, queueFeedNoty, loadUserDialogBioHistory, friend, userDialog } =
-    vi.hoisted(() => ({
-        addBioToDatabase: vi.fn(),
-        addEntry: vi.fn(),
-        addFeedEntry: vi.fn(),
-        queueFeedNoty: vi.fn(),
-        loadUserDialogBioHistory: vi.fn(),
-        friend: { id: 'usr_1', name: 'Tester' },
-        userDialog: { visible: false, id: '' }
-    }));
+const { database, addEntry, addFeedEntry, queueFeedNoty, loadUserDialogBioHistory, userDialog } = vi.hoisted(() => ({
+    database: {
+        getUserProfile: vi.fn(),
+        setUserProfile: vi.fn(),
+        addBioToDatabase: vi.fn()
+    },
+    addEntry: vi.fn(),
+    addFeedEntry: vi.fn(),
+    queueFeedNoty: vi.fn(),
+    loadUserDialogBioHistory: vi.fn(),
+    userDialog: { visible: false, id: '' }
+}));
 
 vi.mock('../../shared/utils', () => ({
-    getGroupName: vi.fn(async () => ''),
-    getWorldName: vi.fn(async () => ''),
-    parseLocation: (value) => ({ tag: value })
+    arraysMatch: (first, second) => first.length === second.length && first.every((item, i) => item === second[i])
 }));
-
-vi.mock('../../services/appConfig', () => ({
-    AppDebug: {}
-}));
-
-vi.mock('../../services/database', () => ({
-    database: {
-        addBioToDatabase,
-        addStatusToDatabase: vi.fn(),
-        addGPSToDatabase: vi.fn(),
-        addAvatarToDatabase: vi.fn()
-    }
-}));
-
-vi.mock('../avatarCoordinator', () => ({
-    getAvatarName: vi.fn(async () => ({ ownerId: '', avatarName: '' }))
-}));
-
+vi.mock('../../services/appConfig', () => ({ AppDebug: {} }));
+vi.mock('../../services/database', () => ({ database }));
+vi.mock('../avatarCoordinator', () => ({ getAvatarName: vi.fn() }));
 vi.mock('../../stores/feed', () => ({ useFeedStore: () => ({ addFeedEntry }) }));
 vi.mock('../../stores/friend', () => ({
-    useFriendStore: () => ({
-        friends: {
-            get: (id) => (id === 'usr_1' ? friend : undefined)
-        }
-    })
+    useFriendStore: () => ({ friends: new Map([['usr_1', {}]]) })
 }));
 vi.mock('../../stores/group', () => ({ useGroupStore: () => ({}) }));
 vi.mock('../../stores/instance', () => ({ useInstanceStore: () => ({}) }));
-vi.mock('../../stores/location', () => ({ useLocationStore: () => ({}) }));
 vi.mock('../../stores/notification', () => ({ useNotificationStore: () => ({ queueFeedNoty }) }));
 vi.mock('../../stores/sharedFeed', () => ({ useSharedFeedStore: () => ({ addEntry }) }));
-vi.mock('../../stores/user', () => ({
-    useUserStore: () => ({
-        state: {},
-        userDialog,
-        applyUserDialogLocation: vi.fn(),
-        checkNote: vi.fn(),
-        loadUserDialogBioHistory
-    })
-}));
+vi.mock('../../stores/user', () => ({ useUserStore: () => ({ userDialog, loadUserDialogBioHistory }) }));
 vi.mock('../../stores/world', () => ({ useWorldStore: () => ({}) }));
 
-import { runHandleUserUpdateFlow } from '../userEventCoordinator';
+import { recordUserProfileChanges } from '../userEventCoordinator';
 
-const now = () => 1000;
-const nowIso = () => '2026-09-23T00:00:00.000Z';
+const profile = { id: 'usr_1', displayName: 'Tester', bio: '新简介', bioLinks: [] };
+const existing = { bio: '旧简介', bioLinks: [] };
 
-function bioRef() {
-    return { id: 'usr_1', displayName: 'Tester' };
-}
-
-describe('runHandleUserUpdateFlow bio changes', () => {
+describe('recordUserProfileChanges', () => {
     beforeEach(() => {
-        addBioToDatabase.mockClear();
-        addEntry.mockClear();
-        addFeedEntry.mockClear();
-        queueFeedNoty.mockClear();
-        loadUserDialogBioHistory.mockClear();
+        vi.clearAllMocks();
+        database.getUserProfile.mockResolvedValue(existing);
+        database.addBioToDatabase.mockImplementation(async (entry) => ({ ...entry, rowId: 42 }));
         userDialog.visible = false;
         userDialog.id = '';
     });
 
-    test('records a change between two non empty bios', async () => {
-        await runHandleUserUpdateFlow(bioRef(), { bio: ['我不喜欢你', '我喜欢你'] }, { now, nowIso });
+    test('records a change between two nonempty bios and publishes the persisted row', async () => {
+        await recordUserProfileChanges(profile);
 
-        expect(addBioToDatabase).toHaveBeenCalledWith({
-            created_at: nowIso(),
+        const entry = {
+            created_at: expect.any(String),
             type: 'Bio',
             userId: 'usr_1',
             displayName: 'Tester',
-            bio: '我不喜欢你',
-            previousBio: '我喜欢你'
+            bio: '新简介',
+            previousBio: '旧简介',
+            bioLinks: [],
+            previousBioLinks: []
+        };
+        expect(database.addBioToDatabase).toHaveBeenCalledWith(entry);
+        expect(queueFeedNoty).toHaveBeenCalledWith(entry);
+        expect(addEntry).toHaveBeenCalledWith(entry);
+        expect(addFeedEntry).toHaveBeenCalledWith({ ...entry, rowId: 42 });
+        expect(database.setUserProfile).toHaveBeenCalledWith({
+            id: profile.id,
+            bio: profile.bio,
+            bioLinks: profile.bioLinks
         });
     });
 
-    test('ignores a bio that was set from an empty one', async () => {
-        await runHandleUserUpdateFlow(bioRef(), { bio: ['你好', ''] }, { now, nowIso });
+    test('uses a first nonempty bio as the baseline', async () => {
+        database.getUserProfile.mockResolvedValue({ bio: '', bioLinks: [] });
+        await recordUserProfileChanges(profile);
 
-        expect(addBioToDatabase).not.toHaveBeenCalled();
+        expect(database.addBioToDatabase).not.toHaveBeenCalled();
+        expect(database.setUserProfile).toHaveBeenCalledWith({ id: profile.id, bio: profile.bio, bioLinks: [] });
     });
 
-    test('ignores a bio that looks cleared, the api reports empty bios on refresh', async () => {
-        await runHandleUserUpdateFlow(bioRef(), { bio: ['', '你好'] }, { now, nowIso });
+    test('does not replace the last known text after a transient empty response', async () => {
+        await recordUserProfileChanges({ ...profile, bio: '' });
 
-        expect(addBioToDatabase).not.toHaveBeenCalled();
+        expect(database.addBioToDatabase).not.toHaveBeenCalled();
+        expect(database.setUserProfile).not.toHaveBeenCalled();
     });
 
-    test('ignores an unchanged bio', async () => {
-        await runHandleUserUpdateFlow(bioRef(), { bio: ['你好', '你好'] }, { now, nowIso });
+    test('records a link-only change even if the response omits the bio text', async () => {
+        const bioLinks = ['https://example.com/'];
+        await recordUserProfileChanges({ ...profile, bio: '', bioLinks });
 
-        expect(addBioToDatabase).not.toHaveBeenCalled();
+        expect(database.addBioToDatabase).toHaveBeenCalledWith(
+            expect.objectContaining({ bio: existing.bio, previousBio: existing.bio, bioLinks, previousBioLinks: [] })
+        );
     });
 
-    test('ignores updates for users that are not friends', async () => {
-        await runHandleUserUpdateFlow({ id: 'usr_2', displayName: 'Stranger' }, { bio: ['a', 'b'] }, { now, nowIso });
+    test('ignores unchanged profiles and profiles of users who are not friends', async () => {
+        await recordUserProfileChanges({ ...profile, bio: existing.bio });
+        await recordUserProfileChanges({ ...profile, id: 'usr_2' });
 
-        expect(addBioToDatabase).not.toHaveBeenCalled();
+        expect(database.addBioToDatabase).not.toHaveBeenCalled();
+        expect(database.getUserProfile).toHaveBeenCalledTimes(1);
     });
 
-    test('reloads the bio history of an open dialog', async () => {
+    test('reloads the matching open bio history after persisting the change', async () => {
         userDialog.visible = true;
-        userDialog.id = 'usr_1';
+        userDialog.id = profile.id;
 
-        await runHandleUserUpdateFlow(bioRef(), { bio: ['新简介', '旧简介'] }, { now, nowIso });
+        await recordUserProfileChanges(profile);
 
-        expect(loadUserDialogBioHistory).toHaveBeenCalledWith('usr_1');
+        expect(loadUserDialogBioHistory).toHaveBeenCalledWith(profile.id);
     });
 
-    test('does not reload the bio history of another user', async () => {
+    test('keeps another user’s open bio history in place', async () => {
         userDialog.visible = true;
         userDialog.id = 'usr_9';
 
-        await runHandleUserUpdateFlow(bioRef(), { bio: ['新简介', '旧简介'] }, { now, nowIso });
+        await recordUserProfileChanges(profile);
 
         expect(loadUserDialogBioHistory).not.toHaveBeenCalled();
-    });
-
-    test('still emits the feed entry for a bio change', async () => {
-        await runHandleUserUpdateFlow(bioRef(), { bio: ['b', 'a'] }, { now, nowIso });
-
-        expect(queueFeedNoty).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addFeedEntry).toHaveBeenCalledTimes(1);
     });
 });

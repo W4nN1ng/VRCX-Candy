@@ -44,6 +44,11 @@ vi.mock('vue-router', async (importOriginal) => {
 });
 
 vi.mock('../../../../plugins/interopApi', () => ({ initInteropApi: vi.fn() }));
+vi.mock('../../../../services/websocket', () => ({
+    closeWebSocket: vi.fn(),
+    initWebsocket: vi.fn(),
+    reconnectWebSocket: vi.fn()
+}));
 vi.mock('../../../../services/database', () => ({
     database: new Proxy(
         {},
@@ -90,7 +95,7 @@ vi.mock('../../../../services/request', () => ({
 }));
 
 import UserDialogInfoTab from '../UserDialogInfoTab.vue';
-import { miscRequest } from '../../../../api';
+import { queryRequest } from '../../../../api';
 import {
     useAdvancedSettingsStore,
     useAppearanceSettingsStore,
@@ -223,15 +228,16 @@ describe('UserDialogInfoTab.vue', () => {
 
     describe('unit behavior', () => {
         test('onTabActivated fetches VRChat credits only once after first success', async () => {
-            const creditsSpy = vi.spyOn(miscRequest, 'getVRChatCredits').mockResolvedValue({ json: { balance: 42 } });
-            const wrapper = mountComponent();
+            const creditsSpy = vi.spyOn(queryRequest, 'fetch').mockResolvedValue({ json: { balance: 42 } });
+            const wrapper = mountComponent({ userDialog: { id: 'usr_me' } });
 
             wrapper.vm.onTabActivated();
             await flushPromises();
             wrapper.vm.onTabActivated();
             await flushPromises();
 
-            expect(creditsSpy).toHaveBeenCalledTimes(0);
+            expect(creditsSpy).toHaveBeenCalledExactlyOnceWith('vrchatCredits');
+            expect(useUserStore().currentUserCredits).toBe(42);
         });
 
         test('onTabActivated loads the bio history for the dialog user', async () => {

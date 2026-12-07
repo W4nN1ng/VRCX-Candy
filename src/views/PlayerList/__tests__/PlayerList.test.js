@@ -86,6 +86,15 @@ vi.mock('../../../stores', () => ({
     })
 }));
 
+vi.mock('../../../services/websocket', () => ({
+    closeWebSocket: vi.fn(),
+    initWebsocket: vi.fn(),
+    reconnectWebSocket: vi.fn()
+}));
+vi.mock('../../../coordinators/worldCoordinator', () => ({
+    showWorldDialog: (...args) => mocks.showWorldDialog(...args)
+}));
+
 vi.mock('../../../coordinators/userCoordinator', () => ({
     showUserDialog: (...args) => mocks.showUserDialog(...args),
     lookupUser: (...args) => mocks.lookupUser(...args)
@@ -104,6 +113,14 @@ vi.mock('../../../lib/table/useVrcxVueTable', () => ({
             getRowModel: () => ({ rows: mocks.currentInstanceUsersData.value })
         }
     })
+}));
+
+vi.mock('../components/PhotonEventTable.vue', () => ({
+    default: {
+        emits: ['show-chatbox-blacklist'],
+        template:
+            '<button data-testid="photon-chatbox-blacklist" @click="$emit(\'show-chatbox-blacklist\')">Blacklist</button>'
+    }
 }));
 
 vi.mock('../columns.jsx', () => ({
@@ -259,6 +276,7 @@ describe('PlayerList.vue', () => {
     });
 
     test('opens chatbox blacklist dialog from photon event table', async () => {
+        mocks.photonLoggingEnabled.value = true;
         const wrapper = mount(PlayerList, {
             global: {
                 stubs: {
@@ -269,8 +287,7 @@ describe('PlayerList.vue', () => {
         });
 
         expect(wrapper.get('[data-testid="chatbox-dialog"]').attributes('data-visible')).toBe('false');
-        wrapper.vm.showChatboxBlacklistDialog();
-        await nextTick();
+        await wrapper.get('[data-testid="photon-chatbox-blacklist"]').trigger('click');
 
         expect(wrapper.get('[data-testid="chatbox-dialog"]').attributes('data-visible')).toBe('true');
     });
