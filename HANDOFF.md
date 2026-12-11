@@ -34,19 +34,28 @@
 
 ---
 
-## 2. 发布状态（2026-09-25）
+## 2. 发布状态（2026-12-11）
 
 | 项 | 值 |
 | --- | --- |
-| 仓库 | 公开（`visibility: public`） |
-| **最新 Release** | tag `v2026.09.16-candy2`，标题 `VRCX-Candy 2026.09.16 (更新版 candy2)` —— `/releases/latest` 已确认指向它 |
-| 标签指向 | `b249a8fd`（**注意**：附件刷过好几次，最后一次是 2026-09-29 带「自动通过加入请求」那一轮的代码，tag 本身没动，所以 tag 和包内容已经差很多个 commit） |
-| 附件 | `VRCX-Candy-Setup.exe`（205,928,112 B，sha256 `2f73b4a7…`）、`VRCX-Candy-2026.09.16-portable.zip`（280,759,033 B，sha256 `04f47193…`）；仓库产物、桌面副本、GitHub 回读三方 SHA 一致 |
-| 上一个 Release | `v2026.09.16-candy1`（`f1d6ea27`）**原样保留**，附件没动 |
-| 发布说明正文 | `candy/release-notes-v2026.09.16-candy2.md`（仓库里留着，方便下次照格式写） |
-| 桌面上还有 | 上面两个包的副本 + `GitHub发布说明.md`（candy1 的旧文案）+ 两个**旧的纯界面 zip**（`-r2.zip`、`2026.09.16.zip`，只含 html，别和完整程序搞混） |
+| 仓库 | 公开（`visibility: public`），默认分支 `my-vrcx` |
+| **最新 Release** | tag `v2026.11.14-candy1`，标题 `VRCX-Candy 2026.11.14 (candy1)` —— `/releases/latest` 指向它 |
+| 标签指向 | `ba4571d6`（`发布说明：2026.11.14 (candy1)`，即在 `9866f571` 那个上游合并之后补发布说明的那一版）。**这次 tag 和包是同一次构建**，不用再靠猜 |
+| 附件 | `VRCX-Candy-Setup.exe`（212,352,833 B，sha256 `1b397389…`）、`VRCX-Candy-2026.11.14-portable.zip`（287,544,048 B，sha256 `dbddfb61…`）；GitHub 回读的 `digest` 与本地 `Get-FileHash` 一致 |
+| 上一个 Release | `v2026.09.16-candy2`（`b249a8fd`）**原样保留**，附件没动 |
+| 发布说明正文 | `candy/release-notes-v2026.11.14-candy1.md`（仓库里留着，方便下次照格式写） |
 
-**程序内版本号仍是 `2026.09.16`**（用户决定不动 `Version` 文件，因为改它要重跑 12 分钟打包）。所以 candy1 / candy2 在窗口标题和「关于」里看不出区别，只能靠发布页和文件 SHA 区分。
+**程序内版本号这次跟着上游变成 `2026.11.14`**（`Version` 文件已同步更新），所以窗口标题、「关于」、安装包的 `FileVersion` 三处一致，都是 `2026.11.14`。candy1 / candy2 那种"版本号看不出来"的问题不再是问题。
+
+**重要：tag 已经指向这次构建，别再像 candy2 那样"只重传附件、不动 tag"** —— 那次的后果是仓库里看不到「自动通过加入请求」的代码，而安装包里已经有了。要重打包就重新打 tag（`v2026.11.14-candy2`）。
+
+**构建方式（2026-12-11 在这台机器上跑通的路径，和 candy/build.ps1 等价）**：
+
+1. 工具链：`winget install Microsoft.DotNet.SDK.10 OpenJS.NodeJS.LTS`；NSIS 不用装系统版，用 `electron-builder-binaries` 的 `nsis-3.0.4.1.7z`（GitHub release，`tar -xf` 就能拆），把 `Installer/Plugins/x86-unicode/*.dll` 复制进它的 `Plugins/x86-unicode/`（脚本里的 `!addplugindir` 在 3.0.4 下不生效，必须复制）。
+2. 前端：`npm ci` 必须在 PATH 里有 `node` 的情况下跑（`electron-winstaller` 的 postinstall 直接调 `node`）；`npm.cmd` 不能走 `npm.ps1`（执行策略禁止脚本）。然后 `npm run prod`。
+3. 宿主：`dotnet build Dotnet/VRCX-Cef.csproj -p:Configuration=Release -p:Platform=x64 -p:PlatformTarget=x64 -t:"Clean;Build" --runtime win-x64 --self-contained`（约 25 秒，产物在 `build/Cef`）。
+4. 打包：`python candy/make-portable.py`（约 274 MB），再写 `candy/version_define.nsh`（`!define PRODUCT_VERSION_FROM_FILE "2026.11.14.0"`，ASCII 无 BOM）并 `makensis candy/installer.nsi`（约 203 MB）。
+5. 上传：`POST https://uploads.github.com/repos/W4nN1ng/VRCX-Candy/releases/<id>/assets?name=<file>`，两个包各 1～2 分钟；GitHub 返回的 `digest` 要回读比对。
 
 **"干净"的含义**：这两个分发包是正式版——没有临时调试开关，弹窗逻辑是修好的那一版。要验可以直接解压 zip 读 `html/assets/plugins-*.js`（zip 能直接读；NSIS 安装包是 LZMA 自解压，本机没有工具能拆，只能靠"同一次构建产出"来推断）。
 
